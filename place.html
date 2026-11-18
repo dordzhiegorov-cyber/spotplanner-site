@@ -9,7 +9,8 @@
       Google's own place card for one spot, shown inside the Spotplanner app (ADR 0006).
       Rendered entirely by Places UI Kit (gmp-place-details-compact): name, rating, photos, hours and
       Google's attribution come from Google and are never read back by Spotplanner. The only Places API
-      call made here asks for the place id (and its location, to check the match) — the IDs-only path.
+      call made here asks for the place id alone, inside a box of about 3 km around the spot: an ID-only
+      Text Search is Google's free SKU (asking for the location too made every card a paid "Pro" search).
       Query: ?name=…&lat=…&lng=…&lang=en&scheme=light|dark[&o=h] (o=h: the horizontal card — a photo beside the name, for a row in a list)
     -->
     <style>
@@ -35,26 +36,22 @@
         if (!key) return E.empty("nokey");
         if (!name || !isFinite(lat) || !isFinite(lng)) return E.empty("params");
 
-        function km(a, b) {
-          var r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
-          var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-          return 12742 * Math.asin(Math.sqrt(x));
-        }
+        // The match must lie within about 3 km of the spot: the box does the check, so the answer needs no location.
+        var dLat = 0.027, dLng = Math.min(0.027 / Math.max(0.01, Math.cos(lat * Math.PI / 180)), 1);
+        var box = { north: Math.min(lat + dLat, 85), south: Math.max(lat - dLat, -85), east: lng + dLng, west: lng - dLng };
 
         window.spotplannerPlaceInit = async function () {
           try {
             var lib = await google.maps.importLibrary("places");
             var found = await lib.Place.searchByText({
               textQuery: name,
-              fields: ["id", "location"],
-              locationBias: { center: { lat: lat, lng: lng }, radius: 1500 },
+              fields: ["id"],
+              locationRestriction: box,
               maxResultCount: 1,
               language: lang,
             });
             var place = found && found.places && found.places[0];
             if (!place || !place.id) return E.empty("notfound");
-            var where = place.location && { lat: place.location.lat(), lng: place.location.lng() };
-            if (where && km(where, { lat: lat, lng: lng }) > 3) return E.empty("far");
             var card = document.createElement("gmp-place-details-compact");
             card.setAttribute("orientation", orientation);
             card.style.colorScheme = scheme;
